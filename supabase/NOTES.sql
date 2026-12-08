@@ -1,0 +1,7 @@
+-- The six tables were already created in your Supabase project.
+-- Do not rerun the previous CREATE TABLE script.
+-- This starter is currently the landing page + email sign-in only.
+-- The join-code, participant, wishlist, voting and draw workflows still
+-- require server-side functions and additional tested RLS policies.
+-- Never expose a Supabase service-role/secret key in browser code.
+-- A secure draw must reveal only the signed-in giver's own recipient.
