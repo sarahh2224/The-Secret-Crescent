@@ -1,7 +1,112 @@
- "use client";
-import {useState} from "react"; import {supabaseBrowser} from "../lib/supabase";
-export default function Home(){
-const [email,setEmail]=useState(""); const [message,setMessage]=useState(""); const [busy,setBusy]=useState(false);
-async function signIn(e:React.FormEvent){e.preventDefault();setBusy(true);const {error}=await supabaseBrowser().auth.signInWithOtp({email,options:{emailRedirectTo:window.location.origin}});setBusy(false);setMessage(error?error.message:"Check your email for your secure sign-in link.");}
-return <main><nav><span className="moonmark">☾</span> THE SECRET CRESCENT <small>EID BASKET EXCHANGE</small></nav><section className="hero"><div className="kicker">A LITTLE EID MAGIC</div><h1>Give a little.<br/><i>Make it memorable.</i></h1><p>A secret Eid basket exchange for your favourite people. Join your friends, share your wishlist, vote on the details, and let the surprise begin.</p><a className="button" href="#join">Join an exchange ↗</a><span className="crescent">☾</span><span className="star">✦</span></section><section className="how"><div className="kicker">THE GOOD PART</div><h2>Three little steps</h2><div className="cards"><article><b>01</b><h3>Join your people</h3><p>Enter the private code for your friends' Eid exchange.</p></article><article><b>02</b><h3>Make your wishlist</h3><p>Add gift ideas, sweets and snacks for your secret giver.</p></article><article><b>03</b><h3>Wait for the surprise</h3><p>Your recipient is revealed privately when the draw is ready.</p></article></div></section><section className="join" id="join"><div><div className="kicker">YOUR INVITATION STARTS HERE</div><h2>Ready to join?</h2><p>Sign in with your email first. Your exchange owner will share the join code with you.</p></div><form onSubmit={signIn}><label>Email address</label><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/><button disabled={busy}>{busy?"Sending...":"Send me a sign-in link"}</button>{message&&<p>{message}</p>}</form></section><footer>☾ THE SECRET CRESCENT <span>Made for a sweeter Eid · Keep the surprise secret</span></footer></main>
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { supabaseBrowser } from "../lib/supabase";
+
+type Exchange = { id: string; title: string; code: string; status: string };
+type Participant = { id: string; display_name: string; user_id: string };
+
+export default function Home() {
+  const [user, setUser] = useState<User | null>(null);
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [title, setTitle] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const [activeExchange, setActiveExchange] = useState<Exchange | null>(null);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+
+  const supabase = supabaseBrowser();
+
+  useEffect(() => {
+    let alive = true;
+    supabase.auth.getUser().then(({ data }) => { if (alive) setUser(data.user); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (user) loadExchanges();
+    else { setExchanges([]); setActiveExchange(null); setParticipants([]); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  async function loadExchanges() {
+    const { data, error } = await supabase
+      .from("exchanges")
+      .select("id,title,code,status")
+      .order("created_at", { ascending: false });
+    if (error) { setMessage(error.message); return; }
+    setExchanges((data ?? []) as Exchange[]);
+  }
+
+  async function loadParticipants(exchange: Exchange) {
+    setActiveExchange(exchange);
+    const { data, error } = await supabase
+      .from("participants")
+      .select("id,display_name,user_id")
+      .eq("exchange_id", exchange.id)
+      .order("joined_at", { ascending: true });
+    if (error) { setMessage(error.message); return; }
+    setParticipants((data ?? []) as Participant[]);
+  }
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(), options: { emailRedirectTo: window.location.origin },
+    });
+    setBusy(false);
+    setMessage(error ? error.message : "Check your email for your secure sign-in link.");
+  }
+
+  async function createExchange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    const { data, error } = await supabase.rpc("create_exchange", { p_title: title });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    const created = data?.[0];
+    if (!created) { setMessage("The exchange was created, but its details could not be loaded. Refresh and check My exchanges."); return; }
+    setTitle(""); setMessage(`Your exchange is ready! Share this join code: ${created.join_code}`);
+    await loadExchanges();
+  }
+
+  async function joinExchange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setMessage("");
+    const { data, error } = await supabase.rpc("join_exchange", {
+      p_code: joinCode.trim(), p_display_name: displayName.trim(),
+    });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    const joined = data?.[0];
+    setMessage(joined ? `You're in ${joined.exchange_title}!` : "You joined the exchange.");
+    setJoinCode(""); await loadExchanges();
+  }
+
+  async function signOut() { await supabase.auth.signOut(); setMessage("You have signed out."); }
+
+  return <main>
+    <nav><span className="moonmark">☾</span> THE SECRET CRESCENT <small>EID BASKET EXCHANGE</small></nav>
+    <section className="hero"><div className="kicker">A LITTLE EID MAGIC</div><h1>Give a little.<br/><i>Make it memorable.</i></h1><p>A secret Eid basket exchange for your favourite people. Join your friends, share your wishlist, vote on the details, and let the surprise begin.</p><a className="button" href="#join">{user ? "Go to your exchange space ↗" : "Join an exchange ↗"}</a><span className="crescent">☾</span><span className="star">✦</span></section>
+    <section className="how"><div className="kicker">THE GOOD PART</div><h2>Three little steps</h2><div className="cards"><article><b>01</b><h3>Join your people</h3><p>Enter the private code for your friends' Eid exchange.</p></article><article><b>02</b><h3>Make your wishlist</h3><p>Add gift ideas, sweets and snacks for your secret giver.</p></article><article><b>03</b><h3>Wait for the surprise</h3><p>Your recipient is revealed privately when the draw is ready.</p></article></div></section>
+    <section className="join" id="join">
+      {!user ? <><div><div className="kicker">YOUR INVITATION STARTS HERE</div><h2>Ready to join?</h2><p>Sign in with your email first. Your exchange owner will share the join code with you.</p></div><form onSubmit={signIn}><label>Email address</label><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/><button disabled={busy}>{busy ? "Sending..." : "Send me a sign-in link"}</button>{message && <p role="status">{message}</p>}</form></> : <>
+        <div><div className="kicker">YOUR PRIVATE EXCHANGE SPACE</div><h2>Welcome in</h2><p>Signed in as {user.email}. Create an exchange for your group or join one with a code.</p><button type="button" className="secondary" onClick={signOut}>Sign out</button></div>
+        <div className="workspace">
+          <form onSubmit={createExchange}><h3>Create an exchange</h3><label>Exchange name</label><input required maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Our Eid basket exchange"/><button disabled={busy}>Create exchange</button></form>
+          <form onSubmit={joinExchange}><h3>Join your friends</h3><label>Your display name</label><input required maxLength={40} value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="How friends will see you"/><label>Join code</label><input required value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="8-character code"/><button disabled={busy}>Join exchange</button></form>
+          {message && <p role="status" className="notice">{message}</p>}
+        </div>
+      </>}
+    </section>
+    {user && <section className="exchange-list"><div className="kicker">YOUR GROUPS</div><h2>My exchanges</h2>{exchanges.length === 0 ? <p>No exchanges yet. Create one or join with a code above.</p> : <div className="exchange-grid">{exchanges.map(exchange => <button className="exchange-card" key={exchange.id} onClick={() => loadParticipants(exchange)}><strong>{exchange.title}</strong><span>{exchange.status}</span></button>)}</div>}
+      {activeExchange && <div className="roster"><h3>{activeExchange.title}</h3><p>Participant roster</p>{participants.length ? <ul>{participants.map(person => <li key={person.id}>{person.display_name}{person.user_id === user.id ? " (you)" : ""}</li>)}</ul> : <p>No participants yet.</p>}</div>}
+    </section>}
+    <footer>☾ THE SECRET CRESCENT <span>Made for a sweeter Eid · Keep the surprise secret</span></footer>
+  </main>;
 }
