@@ -6,6 +6,7 @@ import { supabaseBrowser } from "../lib/supabase";
 
 type Exchange = { id: string; title: string; code: string; status: string };
 type Participant = { id: string; display_name: string; user_id: string };
+const OWNER_UID = "6ae864f8-9304-49ad-baf8-1fd978f227dc";
 
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
@@ -20,6 +21,7 @@ export default function Home() {
   const [participants, setParticipants] = useState<Participant[]>([]);
 
   const supabase = supabaseBrowser();
+  const isOwner = user?.id === OWNER_UID;
 
   useEffect(() => {
     let alive = true;
@@ -98,7 +100,7 @@ export default function Home() {
       {!user ? <><div><div className="kicker">YOUR INVITATION STARTS HERE</div><h2>Ready to join?</h2><p>Sign in with your email first. Your exchange owner will share the join code with you.</p></div><form onSubmit={signIn}><label>Email address</label><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/><button disabled={busy}>{busy ? "Sending..." : "Send me a sign-in link"}</button>{message && <p role="status">{message}</p>}</form></> : <>
         <div><div className="kicker">YOUR PRIVATE EXCHANGE SPACE</div><h2>Welcome in</h2><p>Signed in as {user.email}. Create an exchange for your group or join one with a code.</p><button type="button" className="secondary" onClick={signOut}>Sign out</button></div>
         <div className="workspace">
-          <form onSubmit={createExchange}><h3>Create an exchange</h3><label>Exchange name</label><input required maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Our Eid basket exchange"/><button disabled={busy}>Create exchange</button></form>
+          {isOwner && <form onSubmit={createExchange}><h3>Create an exchange</h3><label>Exchange name</label><input required maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Our Eid basket exchange"/><button disabled={busy}>Create exchange</button></form>}
           <form onSubmit={joinExchange}><h3>Join your friends</h3><label>Your display name</label><input required maxLength={40} value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="How friends will see you"/><label>Join code</label><input required value={joinCode} onChange={e=>setJoinCode(e.target.value.toUpperCase())} placeholder="8-character code"/><button disabled={busy}>Join exchange</button></form>
           {message && <p role="status" className="notice">{message}</p>}
         </div>
