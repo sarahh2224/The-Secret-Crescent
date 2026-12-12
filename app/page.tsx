@@ -19,6 +19,12 @@ export default function Home() {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [activeExchange, setActiveExchange] = useState<Exchange | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [myParticipantId, setMyParticipantId] = useState("");
+const [giftIdeas, setGiftIdeas] = useState("");
+const [candyIdeas, setCandyIdeas] = useState("");
+const [snackIdeas, setSnackIdeas] = useState("");
+const [bonusItem, setBonusItem] = useState("");
+  
 
   const supabase = supabaseBrowser();
   const isOwner = user?.id === OWNER_UID;
@@ -56,9 +62,95 @@ export default function Home() {
       .order("joined_at", { ascending: true });
     if (error) { setMessage(error.message); return; }
     setParticipants((data ?? []) as Participant[]);
+    await loadMyWishlist(exchange);
+  }
+  async function saveWishlist(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+
+  if (!myParticipantId) {
+    setMessage("Please open an exchange you have joined first.");
+    return;
   }
 
+  const gifts = giftIdeas.split("\n").map(x => x.trim()).filter(Boolean);
+  const candy = candyIdeas.split("\n").map(x => x.trim()).filter(Boolean);
+  const snacks = snackIdeas.split("\n").map(x => x.trim()).filter(Boolean);
+
+  if (gifts.length !== 5 || candy.length !== 5 || snacks.length !== 3 || !bonusItem.trim()) {
+    setMessage("Please enter 5 gift ideas, 5 candy ideas, 3 snack ideas, and a bonus item.");
+    return;
+  }
+
+  setBusy(true);
+  setMessage("");
+
+  const wishlist = {
+    participant_id: myParticipantId,
+    gift_ideas: gifts,
+    candy_ideas: candy,
+    snack_ideas: snacks,
+    bonus_item: bonusItem.trim(),
+  };
+
+  const { data: existing, error: findError } = await supabase
+    .from("wishlists")
+    .select("participant_id")
+    .eq("participant_id", myParticipantId)
+    .maybeSingle();
+
+  if (findError) {
+    setBusy(false);
+    setMessage(findError.message);
+    return;
+  }
+
+  const result = existing
+    ? await supabase.from("wishlists").update(wishlist).eq("participant_id", myParticipantId)
+    : await supabase.from("wishlists").insert(wishlist);
+
+  setBusy(false);
+  setMessage(result.error ? result.error.message : "Your wishlist has been saved!");
+}
+async function loadMyWishlist(exchange: Exchange) {
+  if (!user) return;
+
+  const { data: participant, error: participantError } = await supabase
+    .from("participants")
+    .select("id")
+    .eq("exchange_id", exchange.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (participantError) {
+    setMessage(participantError.message);
+    return;
+  }
+
+  if (!participant) {
+    setMyParticipantId("");
+    return;
+  }
+
+  setMyParticipantId(participant.id);
+
+  const { data, error } = await supabase
+    .from("wishlists")
+    .select("gift_ideas,candy_ideas,snack_ideas,bonus_item")
+    .eq("participant_id", participant.id)
+    .maybeSingle();
+
+  if (error) {
+    setMessage(error.message);
+    return;
+  }
+
+  setGiftIdeas(Array.isArray(data?.gift_ideas) ? data.gift_ideas.join("\n") : "");
+  setCandyIdeas(Array.isArray(data?.candy_ideas) ? data.candy_ideas.join("\n") : "");
+  setSnackIdeas(Array.isArray(data?.snack_ideas) ? data.snack_ideas.join("\n") : "");
+  setBonusItem(data?.bonus_item ?? "");
+}
   async function signIn(event: FormEvent<HTMLFormElement>) {
+    
     event.preventDefault(); setBusy(true); setMessage("");
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(), options: { emailRedirectTo: window.location.origin },
@@ -107,7 +199,41 @@ export default function Home() {
       </>}
     </section>
     {user && <section className="exchange-list"><div className="kicker">YOUR GROUPS</div><h2>My exchanges</h2>{exchanges.length === 0 ? <p>No exchanges yet. Create one or join with a code above.</p> : <div className="exchange-grid">{exchanges.map(exchange => <button className="exchange-card" key={exchange.id} onClick={() => loadParticipants(exchange)}><strong>{exchange.title}</strong><span>{exchange.status}</span></button>)}</div>}
-      {activeExchange && <div className="roster"><h3>{activeExchange.title}</h3><p>Participant roster</p>{participants.length ? <ul>{participants.map(person => <li key={person.id}>{person.display_name}{person.user_id === user.id ? " (you)" : ""}</li>)}</ul> : <p>No participants yet.</p>}</div>}
+
+{activeExchange && <>
+  <div className="roster">
+    <h3>{activeExchange.title}</h3>
+    <p>Participant roster</p>
+    {participants.length ? (
+      <ul>
+        {participants.map(person => (
+          <li key={person.id}>
+            {person.display_name}{person.user_id === user.id ? " (you)" : ""}
+          </li>
+        ))}
+      </ul>
+    ) : <p>No participants yet.</p>}
+  </div>
+
+  {myParticipantId && <form className="wishlist-form" onSubmit={saveWishlist}>
+    <h3>My Eid wishlist</h3>
+    <p>Write one idea per line.</p>
+
+    <label>5 gift ideas</label>
+    <textarea required rows={5} value={giftIdeas} onChange={e => setGiftIdeas(e.target.value)} placeholder={"Gift idea 1\nGift idea 2\nGift idea 3\nGift idea 4\nGift idea 5"} />
+
+    <label>5 candy and chocolate ideas</label>
+    <textarea required rows={5} value={candyIdeas} onChange={e => setCandyIdeas(e.target.value)} placeholder={"Candy idea 1\nCandy idea 2\nCandy idea 3\nCandy idea 4\nCandy idea 5"} />
+
+    <label>3 snack ideas</label>
+    <textarea required rows={3} value={snackIdeas} onChange={e => setSnackIdeas(e.target.value)} placeholder={"Snack idea 1\nSnack idea 2\nSnack idea 3"} />
+
+    <label>Bonus item</label>
+    <input required value={bonusItem} onChange={e => setBonusItem(e.target.value)} placeholder="Your bonus item" />
+
+    <button disabled={busy}>{busy ? "Saving..." : "Save my wishlist"}</button>
+  </form>}
+</>}
     </section>}
     <footer>☾ THE SECRET CRESCENT <span>Made for a sweeter Eid · Keep the surprise secret</span></footer>
   </main>;
