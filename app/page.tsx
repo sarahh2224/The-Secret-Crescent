@@ -62,7 +62,9 @@ const [bonusItem, setBonusItem] = useState("");
       .order("joined_at", { ascending: true });
     if (error) { setMessage(error.message); return; }
     setParticipants((data ?? []) as Participant[]);
+    setMyRecipient("");
     await loadMyWishlist(exchange);
+    if (exchange.status === "drawn") await loadMyRecipient(exchange.id);
   }
   async function saveWishlist(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
@@ -182,6 +184,45 @@ async function loadMyWishlist(exchange: Exchange) {
     setJoinCode(""); await loadExchanges();
   }
 
+  async function closeRegistration() {
+    if (!activeExchange) return;
+    setBusy(true); setMessage("");
+    const { error } = await supabase.rpc("close_exchange_registration", {
+      p_exchange_id: activeExchange.id,
+    });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    setMessage("Registration is closed. You can now run the Secret Giver draw.");
+    const updated = { ...activeExchange, status: "closed" };
+    setActiveExchange(updated);
+    await loadExchanges();
+  }
+
+  async function runSecretDraw() {
+    if (!activeExchange) return;
+    const confirmed = window.confirm("Ready to make the Secret Giver assignments? This can only be done once.");
+    if (!confirmed) return;
+    setBusy(true); setMessage("");
+    const { error } = await supabase.rpc("run_secret_draw", {
+      p_exchange_id: activeExchange.id,
+    });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    const updated = { ...activeExchange, status: "drawn" };
+    setActiveExchange(updated);
+    await loadExchanges();
+    await loadMyRecipient(activeExchange.id);
+    setMessage("The Secret Giver draw is complete! Each participant can now see only their own recipient.");
+  }
+
+  async function loadMyRecipient(exchangeId: string) {
+    const { data, error } = await supabase.rpc("get_my_secret_recipient", {
+      p_exchange_id: exchangeId,
+    });
+    if (error) { setMessage(error.message); return; }
+    setMyRecipient(data?.[0]?.recipient_name ?? "");
+  }
+
   async function signOut() { await supabase.auth.signOut(); setMessage("You have signed out."); }
 
   return <main>
@@ -203,6 +244,19 @@ async function loadMyWishlist(exchange: Exchange) {
 {activeExchange && <>
   <div className="roster">
     <h3>{activeExchange.title}</h3>
+    <p>Exchange status: {activeExchange.status}</p>
+    {isOwner && activeExchange.status === "open" && (
+      <button type="button" disabled={busy} onClick={closeRegistration}>Close registration</button>
+    )}
+    {isOwner && activeExchange.status === "closed" && (
+      <button type="button" disabled={busy} onClick={runSecretDraw}>Run Secret Giver draw</button>
+    )}
+    {activeExchange.status === "drawn" && (
+      <div className="secret-result">
+        <h3>Your Secret Giver recipient</h3>
+        {myRecipient ? <p>You are making a basket for <strong>{myRecipient}</strong>!</p> : <p>Your assignment could not be loaded. Try selecting this exchange again.</p>}
+      </div>
+    )}
     <p>Participant roster</p>
     {participants.length ? (
       <ul>
