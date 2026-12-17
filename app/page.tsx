@@ -185,6 +185,16 @@ async function loadMyWishlist(exchange: Exchange) {
     setJoinCode(""); await loadExchanges();
   }
 
+  async function copyExchangeCode() {
+    if (!activeExchange) return;
+    try {
+      await navigator.clipboard.writeText(activeExchange.code);
+      setMessage("Join code copied!");
+    } catch {
+      setMessage("Your join code is: " + activeExchange.code);
+    }
+  }
+
   async function closeRegistration() {
     if (!activeExchange) return;
     setBusy(true); setMessage("");
@@ -246,6 +256,8 @@ async function loadMyWishlist(exchange: Exchange) {
   <div className="roster">
     <h3>{activeExchange.title}</h3>
     <p>Exchange status: {activeExchange.status}</p>
+    <p><strong>Join code:</strong> {activeExchange.code}</p>
+    <button type="button" onClick={copyExchangeCode}>Copy join code</button>
     {isOwner && activeExchange.status === "open" && (
       <button type="button" disabled={busy} onClick={closeRegistration}>Close registration</button>
     )}
