@@ -24,6 +24,7 @@ const [giftIdeas, setGiftIdeas] = useState("");
 const [candyIdeas, setCandyIdeas] = useState("");
 const [snackIdeas, setSnackIdeas] = useState("");
 const [bonusItem, setBonusItem] = useState("");
+const [myRecipient, setMyRecipient] = useState("");
   
 
   const supabase = supabaseBrowser();
